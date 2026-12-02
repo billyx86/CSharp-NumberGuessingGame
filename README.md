@@ -177,9 +177,9 @@ idioms printing usage and exiting 3 (issue #20), the in-round help reminder
 
 A second CI job (`windows`, issue #22) exercises the Windows/MSBuild build
 path: it builds both .NET Framework 4.7.2 `csproj` projects from the
-solution with MSBuild, runs the MSBuild-built unit-test exe and asserts it
-reports the same pass count as the Mono path, and syntax-validates
-`run-tests.ps1` with the PowerShell parser.
+solution with MSBuild, runs the MSBuild-built unit-test exe and verifies it
+reports zero failures (issue #26), and syntax-validates `run-tests.ps1` with
+the PowerShell parser.
 
 The same pipeline runs locally via `run-tests.sh` / `make test`
 (Linux/macOS, Mono) or `run-tests.ps1` (Windows, MSBuild) — see

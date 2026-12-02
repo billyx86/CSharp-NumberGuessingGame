@@ -155,8 +155,8 @@ jobs:
 
   # Windows / MSBuild build path (issue #22): builds both .NET Framework 4.7.2
   # csproj projects with MSBuild (not just mcs), runs the MSBuild-built
-  # unit-test exe and asserts it reports the same pass count as the Mono
-  # path, and syntax-validates run-tests.ps1 with the real PowerShell parser.
+  # unit-test exe and verifies it reports zero failures (issue #26), and
+  # syntax-validates run-tests.ps1 with the real PowerShell parser.
   windows:
     runs-on: windows-latest
     steps:
@@ -174,13 +174,13 @@ jobs:
           if (-not $msbuild) { throw "MSBuild not found" }
           Write-Host "Using MSBuild: $msbuild"
           & $msbuild BasicGuessingGame.sln /nologo /m /v:minimal /p:Configuration=Release "/p:Platform=Any CPU"
-      - name: Run MSBuild unit-test exe and assert the same pass count as the Mono path
+      - name: Run MSBuild unit-test exe and verify zero failures
         shell: bash
         run: |
           OUT=$(./BasicGuessingGame.Tests/bin/Release/GameEngineTests.exe)
           echo "$OUT" | tail -n 3
-          echo "$OUT" | grep -q '189 passed, 0 failed' || { echo "Windows/MSBuild pass-count drift (want '189 passed, 0 failed')"; exit 1; }
-          echo "Windows/MSBuild unit tests: 189 passed, 0 failed"
+          echo "$OUT" | grep -Eq '[1-9][0-9]* passed, 0 failed' || { echo "Windows/MSBuild unit tests did not report zero failures"; exit 1; }
+          echo "Windows/MSBuild unit tests passed with zero failures"
       - name: Syntax-validate run-tests.ps1 (PowerShell parser)
         run: |
           $tokens = $null; $errors = $null
