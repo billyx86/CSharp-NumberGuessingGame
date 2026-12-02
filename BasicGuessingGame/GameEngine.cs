@@ -223,6 +223,30 @@ namespace BasicGuessingGame
         }
 
         /// <summary>
+        /// True when a play-again answer means "yes" — "y" or "yes", ignoring
+        /// surrounding whitespace and case (issue #27). Null and anything else
+        /// return false.
+        /// </summary>
+        public static bool IsYes(string input)
+        {
+            if (input == null) return false;
+            string answer = input.Trim().ToLowerInvariant();
+            return answer == "y" || answer == "yes";
+        }
+
+        /// <summary>
+        /// True when a play-again answer means "no" — "n" or "no", ignoring
+        /// surrounding whitespace and case (issue #27). Null and anything else
+        /// return false so garbage input can be re-asked instead of quitting.
+        /// </summary>
+        public static bool IsNo(string input)
+        {
+            if (input == null) return false;
+            string answer = input.Trim().ToLowerInvariant();
+            return answer == "n" || answer == "no";
+        }
+
+        /// <summary>
         /// Parses the optional "Guess.exe [maxGuesses] [seed] [min] [max]"
         /// arguments. Invalid values are NOT silently ignored (issues #8/#12):
         /// the player is told what was dropped / clamped and which value is
