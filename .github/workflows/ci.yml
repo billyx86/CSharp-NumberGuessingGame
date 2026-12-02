@@ -27,7 +27,9 @@ jobs:
       - name: Smoke test (EOF exits cleanly)
         run: printf '' | mono BasicGuessingGame/bin/Guess.exe | grep -q 'Input closed. Goodbye!'
       - name: Smoke test (guaranteed win by guessing 0-99, limit raised to 200)
-        run: seq 0 99 | mono BasicGuessingGame/bin/Guess.exe 200 | grep -q 'Correct! You have guessed the number.'
+        run: |
+          OUT=$(seq 0 99 | mono BasicGuessingGame/bin/Guess.exe 200)
+          echo "$OUT" | grep -q 'Correct! You have guessed the number.'
       - name: Smoke test (high out-of-range guess is rejected, not "too high")
         run: |
           # || true: the game now exits non-zero on abort/loss (issue #17);
@@ -89,7 +91,9 @@ jobs:
           echo "$OUT" | grep -q 'above the maximum of 100'
           echo "$OUT" | grep -q 'You have 100 guesses'
       - name: Smoke test (play-again prompt appears after a win)
-        run: seq 0 99 | mono BasicGuessingGame/bin/Guess.exe 200 | grep -q 'Play again? (y/n)'
+        run: |
+          OUT=$(seq 0 99 | mono BasicGuessingGame/bin/Guess.exe 200)
+          echo "$OUT" | grep -q 'Play again? (y/n)'
       - name: "Smoke test (exit codes surface the session outcome, issue #17)"
         run: |
           # The game exits non-zero on loss/abort by design (issue #17), so
@@ -152,6 +156,49 @@ jobs:
           ! echo "$OUT" | grep -q 'Invalid number' || { echo "q rejected as invalid input"; exit 1; }
           ! echo "$OUT" | grep -q 'ran out of guesses' || { echo "quit counted as a loss"; exit 1; }
           test "$code" -eq 2 || { echo "quit: want exit 2, got $code"; exit 1; }
+      - name: "Smoke test (forgiving play-again prompt re-asks on garbage, issue #27)"
+        run: |
+          # 1. Lone 'n' and 'NO' skip play-again and exit cleanly with round outcome.
+          for ANSWER in 'n' '  NO  '; do
+            OUT=$(printf '24\n%s\n' "$ANSWER" | mono BasicGuessingGame/bin/Guess.exe 10 1)
+            echo "$OUT" | grep -q 'Thanks for playing!' || { echo "play-again '$ANSWER': missing thanks"; exit 1; }
+            ! echo "$OUT" | grep -q 'Please answer y or n\.' || { echo "play-again '$ANSWER': unexpected re-ask"; exit 1; }
+            ! echo "$OUT" | grep -q 'Input closed\. Goodbye!' || { echo "play-again '$ANSWER': treated as EOF"; exit 1; }
+            rounds=$(echo "$OUT" | grep -c 'The computer has chosen')
+            test "$rounds" -eq 1 || { echo "play-again '$ANSWER': expected 1 round, got $rounds"; exit 1; }
+          done
+
+          # 2. Garbage re-asks; a later 'y' starts a second round (and 'q' quits with code 2).
+          set +e
+          OUT=$(printf '24\nyup\nn0\ny\nq\n' | mono BasicGuessingGame/bin/Guess.exe 10 1)
+          code=$?
+          set -e
+          echo "$OUT" | grep -q 'Please answer y or n\.' || { echo "garbage+y: missing re-ask message"; exit 1; }
+          ! echo "$OUT" | grep -q 'Thanks for playing!' || { echo "garbage+y: exited instead of re-asking"; exit 1; }
+          rounds=$(echo "$OUT" | grep -c 'The computer has chosen')
+          test "$rounds" -eq 2 || { echo "garbage+y: expected 2 rounds, got $rounds"; exit 1; }
+          echo "$OUT" | grep -q 'Goodbye!' || { echo "garbage+y: second round did not quit cleanly"; exit 1; }
+          test "$code" -eq 2 || { echo "garbage+y: want exit 2, got $code"; exit 1; }
+
+          # 3. Garbage re-asks; a later 'no' exits cleanly with round 1's outcome.
+          OUT=$(printf '24\nsure\nno\n' | mono BasicGuessingGame/bin/Guess.exe 10 1)
+          echo "$OUT" | grep -q 'Please answer y or n\.' || { echo "garbage+no: missing re-ask message"; exit 1; }
+          echo "$OUT" | grep -q 'Thanks for playing!' || { echo "garbage+no: missing thanks"; exit 1; }
+          rounds=$(echo "$OUT" | grep -c 'The computer has chosen')
+          test "$rounds" -eq 1 || { echo "garbage+no: expected 1 round, got $rounds"; exit 1; }
+
+          # 4. EOF at the play-again prompt still ends cleanly and preserves last round's exit code.
+          set +e
+          OUT_WIN=$(printf '24\n' | mono BasicGuessingGame/bin/Guess.exe 10 1)
+          win_code=$?
+          OUT_LOSS=$(printf '0\n1\n2\n' | mono BasicGuessingGame/bin/Guess.exe 3 1)
+          loss_code=$?
+          set -e
+          echo "$OUT_WIN" | grep -q 'Input closed\. Goodbye!' || { echo "eof after win: missing EOF goodbye"; exit 1; }
+          test "$win_code" -eq 0 || { echo "eof after win: want exit 0, got $win_code"; exit 1; }
+          echo "$OUT_LOSS" | grep -q 'Input closed\. Goodbye!' || { echo "eof after loss: missing EOF goodbye"; exit 1; }
+          test "$loss_code" -eq 1 || { echo "eof after loss: want exit 1, got $loss_code"; exit 1; }
+          echo "All play-again smoke assertions passed"
 
   # Windows / MSBuild build path (issue #22): builds both .NET Framework 4.7.2
   # csproj projects with MSBuild (not just mcs), runs the MSBuild-built

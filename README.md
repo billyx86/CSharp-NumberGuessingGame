@@ -84,7 +84,7 @@ don't have to push to see whether their change broke anything:
 - **Windows (MSBuild):** `.\run-tests.ps1` from a Developer Command Prompt.
 
 Both compile the game and the unit-test exe, run the deterministic unit
-suite (189 assertions, seeded for reproducibility), and run the same
+suite (225 assertions, seeded for reproducibility), and run the same
 `printf`/scripted-stdin smoke tests the CI workflow runs. They exit non-zero
 on the first failure.
 
@@ -130,7 +130,9 @@ supplied (issue #12). Each round you get a limited number of guesses (the
 - Type `q`, `quit` or `exit` at the guess prompt → the session ends cleanly
   with `Goodbye!` and exit code **2** (the same code as an EOF abort) — it
   does not count as a guess (issue #24).
-- After a round you're asked to play again (`y`/`n`).
+- After a round you're asked to play again (`y`/`yes` or `n`/`no`; anything
+  else prints `Please answer y or n.` and re-asks instead of quitting, issue
+  #27).
 
 ## Guess validation
 
@@ -161,19 +163,21 @@ The input handling is intentional and covered by the CI smoke tests:
 ## Tests
 
 CI (`.github/workflows/ci.yml`) compiles the game and the unit-test projects
-and runs the full pipeline: a deterministic unit suite of **189 assertions**
+and runs the full pipeline: a deterministic unit suite of **225 assertions**
 (driven through the engine's injected seed, covering win/lose, hints,
 out-of-range rejection, invalid input, EOF, command-line parsing, custom
 range bounds, the help flag, the in-round `help`/`?` reminder (issue #23),
-the in-round `q`/`quit`/`exit` quit (issue #24), extra-argument notices, and
-the int.MaxValue-adjacent range draw) plus a set of `printf`-driven smoke
-tests against the real console program: invalid input, EOF, guaranteed win,
-out-of-range rejection (both directions), the loss path, seeded
-deterministic rounds, custom range rounds, guess-limit fallback/clamping,
-the play-again prompt, the session outcome's exit codes (0/1/2/3, issue
-#17), the extra-argument notice (issue #18), the Windows-console help
-idioms printing usage and exiting 3 (issue #20), the in-round help reminder
-(issue #23), and the in-round quit with exit code 2 (issue #24).
+the in-round `q`/`quit`/`exit` quit (issue #24), the play-again `y`/`n`
+helpers (issue #27), extra-argument notices, and the int.MaxValue-adjacent
+range draw) plus a set of `printf`-driven smoke tests against the real
+console program: invalid input, EOF, guaranteed win, out-of-range rejection
+(both directions), the loss path, seeded deterministic rounds, custom range
+rounds, guess-limit fallback/clamping, the play-again prompt (including
+re-asking on garbage answers, issue #27), the session outcome's exit codes
+(0/1/2/3, issue #17), the extra-argument notice (issue #18), the
+Windows-console help idioms printing usage and exiting 3 (issue #20), the
+in-round help reminder (issue #23), and the in-round quit with exit code 2
+(issue #24).
 
 A second CI job (`windows`, issue #22) exercises the Windows/MSBuild build
 path: it builds both .NET Framework 4.7.2 `csproj` projects from the
