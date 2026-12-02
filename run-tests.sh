@@ -51,7 +51,8 @@ step "Smoke: EOF exits cleanly"
 printf '' | mono "$GAME_BIN" | grep -q 'Input closed. Goodbye!' || fail "EOF"
 
 step "Smoke: guaranteed win (0-99, limit 200)"
-seq 0 99 | mono "$GAME_BIN" 200 | grep -q 'Correct! You have guessed the number.' || fail "guaranteed win"
+OUT=$(seq 0 99 | mono "$GAME_BIN" 200)
+echo "$OUT" | grep -q 'Correct! You have guessed the number.' || fail "guaranteed win"
 
 step "Smoke: high out-of-range guess is rejected, not 'too high'"
 OUT=$(printf '150\n' | mono "$GAME_BIN" 50)
@@ -101,7 +102,8 @@ echo "$OUT" | grep -q 'above the maximum of 100' || fail "clamp message"
 echo "$OUT" | grep -q 'You have 100 guesses' || fail "limit clamped to 100"
 
 step "Smoke: play-again prompt appears after a win"
-seq 0 99 | mono "$GAME_BIN" 200 | grep -q 'Play again? (y/n)' || fail "play again"
+OUT=$(seq 0 99 | mono "$GAME_BIN" 200)
+echo "$OUT" | grep -q 'Play again? (y/n)' || fail "play again"
 
 step "Smoke: exit codes surface the session outcome (issue #17)"
 TMPIN="$(mktemp)"
@@ -155,6 +157,45 @@ echo "$OUT" | grep -q 'Goodbye!' || fail "in-round quit: no goodbye line"
 ! echo "$OUT" | grep -q 'Invalid number' || fail "in-round quit: q rejected as invalid input"
 ! echo "$OUT" | grep -q 'ran out of guesses' || fail "in-round quit: counted as a loss"
 [ "$code" -eq 2 ] || fail "in-round quit: want exit 2, got $code"
+
+step "Smoke: forgiving play-again prompt re-asks on garbage (issue #27)"
+# 1. Lone 'n' and 'NO' skip play-again and exit cleanly with round outcome.
+for ANSWER in 'n' '  NO  '; do
+  OUT=$(printf '24\n%s\n' "$ANSWER" | mono "$GAME_BIN" 10 1)
+  code=$?
+  echo "$OUT" | grep -q 'Thanks for playing!' || fail "play-again '$ANSWER': missing thanks"
+  ! echo "$OUT" | grep -q 'Please answer y or n\.' || fail "play-again '$ANSWER': unexpected re-ask"
+  ! echo "$OUT" | grep -q 'Input closed\. Goodbye!' || fail "play-again '$ANSWER': treated as EOF"
+  rounds=$(echo "$OUT" | grep -c 'The computer has chosen')
+  [ "$rounds" -eq 1 ] || fail "play-again '$ANSWER': expected 1 round, got $rounds"
+  [ "$code" -eq 0 ] || fail "play-again '$ANSWER': want exit 0, got $code"
+done
+# 2. Garbage re-asks; a later 'y' starts a second round (and 'q' quits with code 2).
+OUT=$(printf '24\nyup\nn0\ny\nq\n' | mono "$GAME_BIN" 10 1)
+code=$?
+echo "$OUT" | grep -q 'Please answer y or n\.' || fail "play-again garbage+y: missing re-ask"
+! echo "$OUT" | grep -q 'Thanks for playing!' || fail "play-again garbage+y: exited instead of re-asking"
+rounds=$(echo "$OUT" | grep -c 'The computer has chosen')
+[ "$rounds" -eq 2 ] || fail "play-again garbage+y: expected 2 rounds, got $rounds"
+echo "$OUT" | grep -q 'Goodbye!' || fail "play-again garbage+y: second round did not quit cleanly"
+[ "$code" -eq 2 ] || fail "play-again garbage+y: want exit 2, got $code"
+# 3. Garbage re-asks; a later 'no' exits cleanly with round 1's outcome.
+OUT=$(printf '24\nsure\nno\n' | mono "$GAME_BIN" 10 1)
+code=$?
+echo "$OUT" | grep -q 'Please answer y or n\.' || fail "play-again garbage+no: missing re-ask"
+echo "$OUT" | grep -q 'Thanks for playing!' || fail "play-again garbage+no: missing thanks"
+rounds=$(echo "$OUT" | grep -c 'The computer has chosen')
+[ "$rounds" -eq 1 ] || fail "play-again garbage+no: expected 1 round, got $rounds"
+[ "$code" -eq 0 ] || fail "play-again garbage+no: want exit 0, got $code"
+# 4. EOF at the play-again prompt still ends cleanly and preserves last round's exit code.
+OUT=$(printf '24\n' | mono "$GAME_BIN" 10 1)
+code=$?
+echo "$OUT" | grep -q 'Input closed\. Goodbye!' || fail "play-again EOF after win: missing EOF goodbye"
+[ "$code" -eq 0 ] || fail "play-again EOF after win: want exit 0, got $code"
+OUT=$(printf '0\n1\n2\n' | mono "$GAME_BIN" 3 1)
+code=$?
+echo "$OUT" | grep -q 'Input closed\. Goodbye!' || fail "play-again EOF after loss: missing EOF goodbye"
+[ "$code" -eq 1 ] || fail "play-again EOF after loss: want exit 1, got $code"
 
 step "ALL GREEN"
 printf 'Local runner finished: all checks passed.\n'

@@ -1,4 +1,4 @@
-# run-tests.ps1 — local build + test runner for Windows (issue #13).
+﻿# run-tests.ps1 — local build + test runner for Windows (issue #13).
 #
 # The Windows equivalent of run-tests.sh / `make test`. Instead of Mono's
 # mcs it uses MSBuild (bundled with Visual Studio / the .NET Framework
@@ -218,6 +218,40 @@ Assert-Output "in-round quit not invalid" $out 'Invalid number' -MustNotMatch
 Assert-Output "in-round quit not a loss" $out 'ran out of guesses' -MustNotMatch
 # Issue #17 — quit exits 2 (the same code as an abort) by design.
 Assert-ExitCode "in-round quit exit code" (Invoke-Game-Exit @('q') @(5, 1)) 2
+
+Step "Smoke: forgiving play-again prompt re-asks on garbage (issue #27)"
+# 1. Lone 'n' and 'NO' skip play-again and exit cleanly with round outcome.
+foreach ($ans in @('n', '  NO  ')) {
+    $out = Invoke-Game @('24', $ans) @(10, 1)
+    Assert-Output "play-again '$ans' thanks" $out 'Thanks for playing!'
+    Assert-Output "play-again '$ans' no re-ask" $out 'Please answer y or n\.' -MustNotMatch
+    Assert-Output "play-again '$ans' not EOF" $out 'Input closed\. Goodbye!' -MustNotMatch
+    $rounds = ([regex]::Matches($out, 'The computer has chosen')).Count
+    if ($rounds -ne 1) { Fail "play-again '$ans': expected 1 round, got $rounds" }
+    Assert-ExitCode "play-again '$ans' exit code" (Invoke-Game-Exit @('24', $ans) @(10, 1)) 0
+}
+# 2. Garbage re-asks; a later 'y' starts a second round (and 'q' quits with code 2).
+$out = Invoke-Game @('24', 'yup', 'n0', 'y', 'q') @(10, 1)
+Assert-Output "play-again garbage+y re-ask" $out 'Please answer y or n\.'
+Assert-Output "play-again garbage+y no thanks" $out 'Thanks for playing!' -MustNotMatch
+$rounds = ([regex]::Matches($out, 'The computer has chosen')).Count
+if ($rounds -ne 2) { Fail "play-again garbage+y: expected 2 rounds, got $rounds" }
+Assert-Output "play-again garbage+y second round quit" $out 'Goodbye!'
+Assert-ExitCode "play-again garbage+y exit code" (Invoke-Game-Exit @('24', 'yup', 'n0', 'y', 'q') @(10, 1)) 2
+# 3. Garbage re-asks; a later 'no' exits cleanly with round 1's outcome.
+$out = Invoke-Game @('24', 'sure', 'no') @(10, 1)
+Assert-Output "play-again garbage+no re-ask" $out 'Please answer y or n\.'
+Assert-Output "play-again garbage+no thanks" $out 'Thanks for playing!'
+$rounds = ([regex]::Matches($out, 'The computer has chosen')).Count
+if ($rounds -ne 1) { Fail "play-again garbage+no: expected 1 round, got $rounds" }
+Assert-ExitCode "play-again garbage+no exit code" (Invoke-Game-Exit @('24', 'sure', 'no') @(10, 1)) 0
+# 4. EOF at the play-again prompt still ends cleanly and preserves last round's exit code.
+$outWin = Invoke-Game @('24') @(10, 1)
+Assert-Output "play-again EOF after win" $outWin 'Input closed\. Goodbye!'
+Assert-ExitCode "play-again EOF after win exit code" (Invoke-Game-Exit @('24') @(10, 1)) 0
+$outLoss = Invoke-Game @('0', '1', '2') @(3, 1)
+Assert-Output "play-again EOF after loss" $outLoss 'Input closed\. Goodbye!'
+Assert-ExitCode "play-again EOF after loss exit code" (Invoke-Game-Exit @('0', '1', '2') @(3, 1)) 1
 
 Step "ALL GREEN"
 Write-Host "Local runner finished: all checks passed."

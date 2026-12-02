@@ -71,23 +71,31 @@ namespace BasicGuessingGame
                     continue;
                 }
 
-                output.WriteLine("Play again? (y/n)");
-                string again = input.ReadLine();
-                if (again == null)                                        // EOF at the prompt
+                // Re-ask until the player gives a clear yes/no or closes input (issue #27).
+                while (true)
                 {
-                    output.WriteLine("Input closed. Goodbye!");
-                    // The round already finished (won / ran out of guesses);
-                    // the closed play-again prompt does not change the outcome.
-                    playAgain = false;
-                }
-                else
-                {
-                    string answer = again.Trim().ToLowerInvariant();
-                    playAgain = (answer == "y" || answer == "yes");
-                    if (!playAgain)
+                    output.WriteLine("Play again? (y/n)");
+                    string again = input.ReadLine();
+                    if (again == null)                                    // EOF at the prompt
+                    {
+                        output.WriteLine("Input closed. Goodbye!");
+                        // The round already finished (won / ran out of guesses);
+                        // the closed play-again prompt does not change the outcome.
+                        playAgain = false;
+                        break;
+                    }
+                    if (GameEngine.IsYes(again))
+                    {
+                        playAgain = true;
+                        break;
+                    }
+                    if (GameEngine.IsNo(again))
                     {
                         output.WriteLine("Thanks for playing!");
+                        playAgain = false;
+                        break;
                     }
+                    output.WriteLine("Please answer y or n.");
                 }
             }
 

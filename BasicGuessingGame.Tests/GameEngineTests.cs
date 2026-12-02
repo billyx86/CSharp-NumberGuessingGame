@@ -116,6 +116,7 @@ namespace BasicGuessingGame.Tests
             Test_ParseCommandLineOptions_ExtraArgs();
             Test_InRoundHelp_PrintsReminder_DoesNotConsumeAGuess();
             Test_InRoundQuit_ExitsCleanly_DoesNotConsumeAGuess();
+            Test_PlayAgainYesNo();
 
             Console.WriteLine();
             Console.WriteLine(passed + " passed, " + failed + " failed.");
@@ -660,6 +661,35 @@ namespace BasicGuessingGame.Tests
             Check(output2.Contains("too low"), "in-round quit: earlier guesses were played");
             Check(output2.Contains("Goodbye!"), "in-round quit: q after real guesses still quits cleanly");
             Check(!output2.Contains("ran out of guesses"), "in-round quit: not a loss even with guesses used");
+        }
+
+        // -------------------------------------------------------------------
+        // Issue #27: forgiving play-again prompt helpers (IsYes / IsNo)
+        // -------------------------------------------------------------------
+
+        static void Test_PlayAgainYesNo()
+        {
+            // Explicit yes answers (trimmed, case-insensitive).
+            foreach (string yes in new[] { "y", "Y", "yes", "YES", " y " })
+            {
+                Check(GameEngine.IsYes(yes), "play-again yes: '" + yes + "' is yes");
+                Check(!GameEngine.IsNo(yes), "play-again yes: '" + yes + "' is not no");
+            }
+
+            // Explicit no answers (trimmed, case-insensitive).
+            foreach (string no in new[] { "n", "N", "no", "NO", " no " })
+            {
+                Check(GameEngine.IsNo(no), "play-again no: '" + no + "' is no");
+                Check(!GameEngine.IsYes(no), "play-again no: '" + no + "' is not yes");
+            }
+
+            // Garbage / unrecognized answers: neither yes nor no (re-asked by Program).
+            foreach (string garbage in new[] { "n0", "yup", "sure", "yy", "", "   ", "2", null })
+            {
+                string label = garbage == null ? "<null>" : "'" + garbage + "'";
+                Check(!GameEngine.IsYes(garbage), "play-again garbage: " + label + " is not yes");
+                Check(!GameEngine.IsNo(garbage), "play-again garbage: " + label + " is not no");
+            }
         }
     }
 }
