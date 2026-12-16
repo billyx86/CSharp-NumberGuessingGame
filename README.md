@@ -84,7 +84,8 @@ don't have to push to see whether their change broke anything:
 - **Windows (MSBuild):** `.\run-tests.ps1` from a Developer Command Prompt.
 
 Both compile the game and the unit-test exe, run the deterministic unit
-suite (225 assertions, seeded for reproducibility), and run the same
+suite (seeded for reproducibility — the runner prints the live pass/fail
+count as a trailing line, so the number always tracks the suite), and run the same
 `printf`/scripted-stdin smoke tests the CI workflow runs. They exit non-zero
 on the first failure.
 
@@ -163,7 +164,7 @@ The input handling is intentional and covered by the CI smoke tests:
 ## Tests
 
 CI (`.github/workflows/ci.yml`) compiles the game and the unit-test projects
-and runs the full pipeline: a deterministic unit suite of **225 assertions**
+and runs the full pipeline: a deterministic unit suite (seeded for reproducibility — the runner prints the live pass/fail count as a trailing line)
 (driven through the engine's injected seed, covering win/lose, hints,
 out-of-range rejection, invalid input, EOF, command-line parsing, custom
 range bounds, the help flag, the in-round `help`/`?` reminder (issue #23),
