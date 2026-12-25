@@ -197,6 +197,12 @@ code=$?
 echo "$OUT" | grep -q 'Input closed\. Goodbye!' || fail "play-again EOF after loss: missing EOF goodbye"
 [ "$code" -eq 1 ] || fail "play-again EOF after loss: want exit 1, got $code"
 
+step "Smoke: CLI args plumb into the engine (issue #32: limit 3, seed 1, 10-50, secret 20)"
+OUT=$(printf '20\n' | mono "$GAME_BIN" 3 1 10 50)
+echo "$OUT" | grep -q 'between 10-50' || fail "args-plumb: range 10-50 missing"
+echo "$OUT" | grep -q 'You have 3 guesses' || fail "args-plumb: limit 3 missing"
+echo "$OUT" | grep -q 'Correct! You have guessed the number.' || fail "args-plumb: win on seeded secret 20 missing"
+
 step "ALL GREEN"
 printf 'Local runner finished: all checks passed.\n'
 exit 0
