@@ -117,6 +117,9 @@ namespace BasicGuessingGame.Tests
             Test_InRoundHelp_PrintsReminder_DoesNotConsumeAGuess();
             Test_InRoundQuit_ExitsCleanly_DoesNotConsumeAGuess();
             Test_PlayAgainYesNo();
+            Test_ArgsPlumbIntoEngine_SeededRound();
+            Test_ArgsPlumbIntoEngine_CustomRange();
+            Test_ArgsPlumbIntoEngine_InvalidLimitFallsBack();
 
             Console.WriteLine();
             Console.WriteLine(passed + " passed, " + failed + " failed.");
@@ -690,6 +693,95 @@ namespace BasicGuessingGame.Tests
                 Check(!GameEngine.IsYes(garbage), "play-again garbage: " + label + " is not yes");
                 Check(!GameEngine.IsNo(garbage), "play-again garbage: " + label + " is not no");
             }
+        }
+
+        // -------------------------------------------------------------------
+        // Issue #32: CLI args actually plumb into the engine (end-to-end)
+        // -------------------------------------------------------------------
+
+        static GameEngine BuildEngineFromArgs(string[] args, IGameInput input, IGameOutput output, out CommandLineOptions options)
+        {
+            // Mirror Program.Main's exact construction path so any drift in
+            // how parsed CLI options wire into Random and GameEngine is caught.
+            options = GameEngine.ParseCommandLineOptions(args, output);
+            Random rand = options.Seed.HasValue ? new Random(options.Seed.Value) : new Random();
+            return options.MinGuess.HasValue
+                ? new GameEngine(input, output, rand, options.MaxGuesses, options.MinGuess.Value, options.MaxGuess.Value)
+                : new GameEngine(input, output, rand, options.MaxGuesses);
+        }
+
+        static void Test_ArgsPlumbIntoEngine_SeededRound()
+        {
+            string[] args = new[] { "3", "1" };
+
+            CapturingOutput out1 = new CapturingOutput();
+            CommandLineOptions opts1;
+            GameEngine engine1 = BuildEngineFromArgs(args, new ScriptedInput("0", "1", "2"), out1, out opts1);
+
+            CapturingOutput out2 = new CapturingOutput();
+            CommandLineOptions opts2;
+            GameEngine engine2 = BuildEngineFromArgs(args, new ScriptedInput("0", "1", "2"), out2, out opts2);
+
+            CheckEqual(3, engine1.MaxGuesses, "args-plumb seeded: instance 1 MaxGuesses == 3");
+            CheckEqual(3, engine2.MaxGuesses, "args-plumb seeded: instance 2 MaxGuesses == 3");
+            CheckEqual(1, opts1.Seed, "args-plumb seeded: seed 1 parsed");
+
+            RoundOutcome outcome1 = engine1.PlayRound();
+            RoundOutcome outcome2 = engine2.PlayRound();
+
+            CheckEqual(RoundOutcome.RanOutOfGuesses, outcome1, "args-plumb seeded: instance 1 ran out at limit 3");
+            CheckEqual(RoundOutcome.RanOutOfGuesses, outcome2, "args-plumb seeded: instance 2 ran out at limit 3");
+            string reveal1 = out1.Lines[out1.Lines.Count - 1];
+            string reveal2 = out2.Lines[out2.Lines.Count - 1];
+            Check(reveal1.Contains("The number was "), "args-plumb seeded: secret revealed on loss");
+            CheckEqual(reveal1, reveal2, "args-plumb seeded: same secret across two independent instances");
+            CheckEqual(out1.All(), out2.All(), "args-plumb seeded: identical full transcript across instances");
+        }
+
+        static void Test_ArgsPlumbIntoEngine_CustomRange()
+        {
+            string[] args = new[] { "2", "1", "10", "50" };
+
+            // First round: win on the seeded secret (20 for seed 1, range 10-50).
+            CapturingOutput outWin = new CapturingOutput();
+            CommandLineOptions optsWin;
+            GameEngine engineWin = BuildEngineFromArgs(args, new ScriptedInput("20"), outWin, out optsWin);
+
+            CheckEqual(2, engineWin.MaxGuesses, "args-plumb custom-range: MaxGuesses == 2");
+            CheckEqual(10, engineWin.MinGuess, "args-plumb custom-range: MinGuess == 10");
+            CheckEqual(50, engineWin.MaxGuess, "args-plumb custom-range: MaxGuess == 50");
+
+            RoundOutcome winOutcome = engineWin.PlayRound();
+            Check(outWin.Lines.Count > 0 && outWin.Lines[0].Contains("between 10-50"), "args-plumb custom-range: banner contains 'between 10-50'");
+            Check(outWin.Lines.Count > 0 && outWin.Lines[0].Contains("You have 2 guesses"), "args-plumb custom-range: banner reflects limit 2");
+            CheckEqual(RoundOutcome.Won, winOutcome, "args-plumb custom-range: guessing 20 wins (seeded secret is 20)");
+            Check(outWin.Contains("Correct! You have guessed the number."), "args-plumb custom-range: win message printed");
+
+            // Second round: lose after 2 wrong guesses to confirm secret == 20 explicitly.
+            CapturingOutput outLose = new CapturingOutput();
+            CommandLineOptions optsLose;
+            GameEngine engineLose = BuildEngineFromArgs(args, new ScriptedInput("10", "11"), outLose, out optsLose);
+            RoundOutcome loseOutcome = engineLose.PlayRound();
+            CheckEqual(RoundOutcome.RanOutOfGuesses, loseOutcome, "args-plumb custom-range: 2 wrong guesses exhaust limit 2");
+            Check(outLose.Contains("The number was 20."), "args-plumb custom-range: revealed secret for (seed 1, 10-50) is 20");
+        }
+
+        static void Test_ArgsPlumbIntoEngine_InvalidLimitFallsBack()
+        {
+            string[] args = new[] { "abc", "1" };
+
+            CapturingOutput output = new CapturingOutput();
+            CommandLineOptions options;
+            GameEngine engine = BuildEngineFromArgs(args, new ScriptedInput("24"), output, out options);
+
+            CheckEqual(GameEngine.DefaultMaxGuesses, options.MaxGuesses, "args-plumb invalid-limit: MaxGuesses falls back to 10");
+            CheckEqual(1, options.Seed, "args-plumb invalid-limit: Seed == 1 preserved");
+            Check(output.Contains("is not a valid guess limit"), "args-plumb invalid-limit: fallback notice captured");
+            CheckEqual(10, engine.MaxGuesses, "args-plumb invalid-limit: engine receives fallback MaxGuesses == 10");
+
+            RoundOutcome outcome = engine.PlayRound();
+            Check(output.Contains("You have 10 guesses"), "args-plumb invalid-limit: banner announces 10 guesses");
+            CheckEqual(RoundOutcome.Won, outcome, "args-plumb invalid-limit: seed 1 still plumbs into engine (secret 24)");
         }
     }
 }
