@@ -12,6 +12,56 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Mono
         run: sudo apt-get update -qq && sudo apt-get install -y mono-complete
+      - name: "Toolchain guard (Makefile / run-tests.sh / ci.yml / run-tests.ps1 lockstep, issue #31)"
+        run: |
+          fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
+          MAKEFILE_FILE="${MAKEFILE_PATH:-Makefile}"
+          CI_FILE=".github/workflows/ci.yml"
+          PS1_FILE="run-tests.ps1"
+          SH_FILE="run-tests.sh"
+          EXPECTED_GAME_SRCS="BasicGuessingGame/Program.cs BasicGuessingGame/GameEngine.cs"
+          EXPECTED_TEST_SRCS="BasicGuessingGame.Tests/GameEngineTests.cs BasicGuessingGame/GameEngine.cs"
+
+          # (a) Makefile: source lists, mcs in build (not dotnet), sh run-tests.sh in test
+          MK_GAME_SRCS=$(awk -F':=' '/^GAME_SOURCES[[:space:]]*:=/{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2}' "$MAKEFILE_FILE")
+          [ "$MK_GAME_SRCS" = "$EXPECTED_GAME_SRCS" ] || fail "toolchain guard: $MAKEFILE_FILE GAME_SOURCES drifted (got '$MK_GAME_SRCS', want '$EXPECTED_GAME_SRCS')"
+          MK_TEST_SRCS=$(awk -F':=' '/^TEST_SOURCES[[:space:]]*:=/{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2}' "$MAKEFILE_FILE")
+          [ "$MK_TEST_SRCS" = "$EXPECTED_TEST_SRCS" ] || fail "toolchain guard: $MAKEFILE_FILE TEST_SOURCES drifted (got '$MK_TEST_SRCS', want '$EXPECTED_TEST_SRCS')"
+          MK_BUILD_RECIPE=$(awk '/^build:/{in_t=1; next} in_t && /^\t/{print; next} in_t{exit}' "$MAKEFILE_FILE")
+          printf '%s\n' "$MK_BUILD_RECIPE" | grep -Fq 'mcs -warn:4 -out:BasicGuessingGame/bin/Guess.exe $(GAME_SOURCES)' || fail "toolchain guard: $MAKEFILE_FILE build target missing mcs game compile"
+          printf '%s\n' "$MK_BUILD_RECIPE" | grep -Fq 'mcs -warn:4 -out:BasicGuessingGame.Tests/bin/GameEngineTests.exe $(TEST_SOURCES)' || fail "toolchain guard: $MAKEFILE_FILE build target missing mcs test compile"
+          ! printf '%s\n' "$MK_BUILD_RECIPE" | grep -Eq '(^|[[:space:]])dotnet([[:space:]]|$)' || fail "toolchain guard: $MAKEFILE_FILE build target invokes dotnet (expected mcs)"
+          MK_TEST_RECIPE=$(awk '/^test:/{in_t=1; next} in_t && /^\t/{print; next} in_t{exit}' "$MAKEFILE_FILE")
+          printf '%s\n' "$MK_TEST_RECIPE" | grep -Eq '^[[:space:]]*sh run-tests\.sh([[:space:]]|$)' || fail "toolchain guard: $MAKEFILE_FILE test target must call 'sh run-tests.sh'"
+          ! printf '%s\n' "$MK_TEST_RECIPE" | grep -Eq '(^|[[:space:]])dotnet([[:space:]]|$)' || fail "toolchain guard: $MAKEFILE_FILE test target invokes dotnet (expected sh run-tests.sh)"
+
+          # (b) run-tests.sh: source lists and mcs compile lines
+          SH_GAME_SRCS=$(sed -n 's/^GAME_SOURCES="\(.*\)"$/\1/p' "$SH_FILE")
+          [ "$SH_GAME_SRCS" = "$EXPECTED_GAME_SRCS" ] || fail "toolchain guard: $SH_FILE GAME_SOURCES drifted (got '$SH_GAME_SRCS', want '$EXPECTED_GAME_SRCS')"
+          SH_TEST_SRCS=$(sed -n 's/^TEST_SOURCES="\(.*\)"$/\1/p' "$SH_FILE")
+          [ "$SH_TEST_SRCS" = "$EXPECTED_TEST_SRCS" ] || fail "toolchain guard: $SH_FILE TEST_SOURCES drifted (got '$SH_TEST_SRCS', want '$EXPECTED_TEST_SRCS')"
+          grep -Eq '^mcs -warn:4 -out:"\$GAME_BIN" \$GAME_SOURCES' "$SH_FILE" || fail "toolchain guard: $SH_FILE missing mcs game compile line"
+          grep -Eq '^mcs -warn:4 -out:"\$TEST_BIN" \$TEST_SOURCES' "$SH_FILE" || fail "toolchain guard: $SH_FILE missing mcs test compile line"
+          ! grep -Eq '^[[:space:]]*dotnet([[:space:]]|$)' "$SH_FILE" || fail "toolchain guard: $SH_FILE invokes dotnet"
+
+          # (c) .github/workflows/ci.yml: Linux mcs compile lines + Windows MSBuild
+          CI_JOINED=$(awk '/\\$/{sub(/\\$/, ""); printf "%s ", $0; next} {print}' "$CI_FILE" | awk '{gsub(/[[:space:]]+/, " "); sub(/^ /, ""); sub(/ $/, ""); print}')
+          printf '%s\n' "$CI_JOINED" | grep -Fxq "mcs -warn:4 -out:BasicGuessingGame/bin/Guess.exe $EXPECTED_GAME_SRCS" || fail "toolchain guard: $CI_FILE game compile drifted"
+          printf '%s\n' "$CI_JOINED" | grep -Fxq "mcs -warn:4 -out:BasicGuessingGame.Tests/bin/GameEngineTests.exe $EXPECTED_TEST_SRCS" || fail "toolchain guard: $CI_FILE test compile drifted"
+          grep -Eq '^[[:space:]]*& \$msbuild BasicGuessingGame\.sln' "$CI_FILE" || fail "toolchain guard: $CI_FILE Windows job missing MSBuild solution build"
+          ! grep -Eq '^[[:space:]]*(run:[[:space:]]*)?dotnet([[:space:]]|$)' "$CI_FILE" || fail "toolchain guard: $CI_FILE invokes dotnet"
+
+          # (d) run-tests.ps1 + csproj files: MSBuild net472 + matching sources
+          grep -Eq '^[[:space:]]*& \$msbuild BasicGuessingGame\.sln' "$PS1_FILE" || fail "toolchain guard: $PS1_FILE missing MSBuild solution build"
+          ! grep -Eq '^[[:space:]]*(&[[:space:]]*)?dotnet([[:space:]]|$)' "$PS1_FILE" || fail "toolchain guard: $PS1_FILE invokes dotnet"
+          grep -Fq '<TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>' BasicGuessingGame/BasicGuessingGame.csproj || fail "toolchain guard: game csproj not targeting net472"
+          grep -Fq '<Compile Include="Program.cs" />' BasicGuessingGame/BasicGuessingGame.csproj || fail "toolchain guard: game csproj missing Program.cs"
+          grep -Fq '<Compile Include="GameEngine.cs" />' BasicGuessingGame/BasicGuessingGame.csproj || fail "toolchain guard: game csproj missing GameEngine.cs"
+          grep -Fq '<TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>' BasicGuessingGame.Tests/BasicGuessingGame.Tests.csproj || fail "toolchain guard: test csproj not targeting net472"
+          grep -Fq '<Compile Include="GameEngineTests.cs" />' BasicGuessingGame.Tests/BasicGuessingGame.Tests.csproj || fail "toolchain guard: test csproj missing GameEngineTests.cs"
+          grep -Fq '<Compile Include="..\BasicGuessingGame\GameEngine.cs"' BasicGuessingGame.Tests/BasicGuessingGame.Tests.csproj || fail "toolchain guard: test csproj missing GameEngine.cs"
+
+          echo "Toolchain guard OK"
       - name: Compile
         run: |
           mkdir -p BasicGuessingGame/bin
@@ -199,6 +249,13 @@ jobs:
           echo "$OUT_LOSS" | grep -q 'Input closed\. Goodbye!' || { echo "eof after loss: missing EOF goodbye"; exit 1; }
           test "$loss_code" -eq 1 || { echo "eof after loss: want exit 1, got $loss_code"; exit 1; }
           echo "All play-again smoke assertions passed"
+      - name: "Smoke test (CLI args plumb into the engine, issue #32 — limit 3, seed 1, 10-50, secret 20)"
+        run: |
+          OUT=$(printf '20\n' | mono BasicGuessingGame/bin/Guess.exe 3 1 10 50)
+          echo "$OUT"
+          echo "$OUT" | grep -q 'between 10-50' || { echo "args-plumb: range 10-50 missing"; exit 1; }
+          echo "$OUT" | grep -q 'You have 3 guesses' || { echo "args-plumb: limit 3 missing"; exit 1; }
+          echo "$OUT" | grep -q 'Correct! You have guessed the number.' || { echo "args-plumb: win on seeded secret 20 missing"; exit 1; }
 
   # Windows / MSBuild build path (issue #22): builds both .NET Framework 4.7.2
   # csproj projects with MSBuild (not just mcs), runs the MSBuild-built
