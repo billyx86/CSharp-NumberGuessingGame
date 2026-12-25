@@ -29,8 +29,35 @@ With MSBuild (Visual Studio / `dotnet build` on Windows):
 msbuild BasicGuessingGame/BasicGuessingGame.csproj /p:Configuration=Release
 ```
 
-The command line is `Guess.exe [maxGuesses] [seed] [min] [max]`. All
-arguments are optional:
+## Usage
+
+```text
+Guess.exe [maxGuesses] [seed] [min] [max]
+```
+
+All arguments are optional and positional — defaults are `maxGuesses` **10**
+(capped at the active range size — **100** for the default 0–99 range),
+`seed` **none** (clock-seeded), and `min` / `max` **0–99** (both required
+together):
+
+| Arg | What it does | Default | Example |
+|-----|--------------|---------|---------|
+| `maxGuesses` | Valid guesses allowed per round (capped at the active range size) | `10` (cap `100` for `0–99`) | `Guess.exe 15` |
+| `seed` | Integer RNG seed (`new Random(seed)`) for deterministic rounds | none (clock-seeded) | `Guess.exe 15 42` |
+| `min` | Inclusive lower bound of the guess range (`0 <= min < max`, required with `max`) | `0` (with `max = 99`) | `Guess.exe 15 42 10 50` |
+| `max` | Inclusive upper bound of the guess range (`max > min`, required with `min`) | `99` (with `min = 0`) | `Guess.exe 15 42 10 50` |
+
+**Clamp & fallback contract:** invalid values and extra positional arguments
+are **announced, never silently dropped**. Limits above the range size are
+clamped with a notice; invalid limits, seeds, or ranges fall back to their
+defaults with a notice; extra arguments past the fourth are listed and ignored.
+
+**Help flags (exit code `3`):** passing `-h`, `--help`, `?`, `/?`, `/help`,
+`-help`, or `help` anywhere on the command line (long forms match
+case-insensitively, e.g. `/HELP`, `--Help`) prints the usage block and exits
+with code **3** without starting a round.
+
+### Command-line details
 
 - `<maxGuesses>` defaults to **10** and is clamped to the size of the range
   (the cap for the default 0–99 range is **100**): a bigger limit than there
@@ -43,7 +70,7 @@ arguments are optional:
   clock-seeded exactly as before (issue #7). An unparseable seed falls back
   to a clock-seeded round with a notice.
 - `<min>` / `<max>` (optional, issue #12) set a custom guess range
-  `[min, max]` inclusive — e.g. `10 50` or `1 1`. The pair is given
+  `[min, max]` inclusive — e.g. `10 50` or `0 1`. The pair is given
   together (a lone value is not a range and falls back to the default 0–99
   with a notice); `min` must be `>= 0` and `max > min`. The bounds message,
   out-of-range rejection, and the guess-limit cap all track the active
